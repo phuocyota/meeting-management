@@ -318,4 +318,57 @@ describe('Meeting service (e2e)', () => {
         .expiresAt,
     ).toBeNull();
   });
+  it('/meetings/with-user: cần X-Api-Key; tạo tài khoản lần đầu, gọi lại cùng username thì chỉ tạo cuộc họp', async () => {
+    const KEY = 'sales-key-for-test';
+    const post = (body: object, key?: string) => {
+      const req = request(app.getHttpServer()).post('/meetings/with-user');
+      if (key) req.set('X-Api-Key', key);
+      return req.send(body);
+    };
+    const body = { username: 'Nguyen.An', name: 'Nguyễn An', title: 'Họp 1' };
+
+    delete process.env.MEETING_SALES_API_KEY;
+    await post(body, KEY).expect(503);
+    process.env.MEETING_SALES_API_KEY = KEY;
+    try {
+      await post(body).expect(401);
+      await post(body, 'sai').expect(401);
+
+      const first = await post(body, KEY).expect(201);
+      const firstBody = first.body as {
+        status: string;
+        role: string;
+        userCreated: boolean;
+        user: { id: string; username: string; name: string };
+        meeting: { id: string; hostId: string };
+      };
+      expect(firstBody).toMatchObject({
+        status: 'admitted',
+        role: 'host',
+        userCreated: true,
+        user: { username: 'nguyen.an', name: 'Nguyễn An' },
+      });
+      expect(firstBody.meeting.hostId).toBe(firstBody.user.id);
+
+      const second = await post(
+        { username: 'nguyen.an', name: 'Tên khác', title: 'Họp 2' },
+        KEY,
+      ).expect(201);
+      const secondBody = second.body as typeof firstBody;
+      expect(secondBody).toMatchObject({
+        userCreated: false,
+        user: { id: firstBody.user.id, name: 'Nguyễn An' },
+      });
+      expect(secondBody.meeting.id).not.toBe(firstBody.meeting.id);
+      expect(secondBody.meeting.hostId).toBe(firstBody.user.id);
+
+      // Tài khoản mới đăng nhập được bằng mật khẩu mặc định.
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ username: 'nguyen.an', password: 'ichi2026' })
+        .expect(200);
+    } finally {
+      delete process.env.MEETING_SALES_API_KEY;
+    }
+  });
 });

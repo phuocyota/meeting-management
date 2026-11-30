@@ -28,6 +28,9 @@ export interface UserView {
 const INVALID_LOGIN = 'Tên đăng nhập hoặc mật khẩu không đúng';
 const ADMIN_ONLY = 'Chỉ quản trị viên được thực hiện thao tác này';
 
+/** Mật khẩu mặc định của tài khoản tạo tự động kèm cuộc họp; người dùng nên đổi sau khi đăng nhập. */
+export const DEFAULT_USER_PASSWORD = 'ichi2026';
+
 /** Phiên đăng nhập trả cho FE (dùng chung cho đăng nhập và đăng ký). */
 export interface SessionView {
   accessToken: string;
@@ -134,6 +137,33 @@ export class UsersService {
       }),
     );
     return toUserView(user);
+  }
+
+  /**
+   * Lấy tài khoản theo tên đăng nhập, chưa có thì tạo (hạng basic, mật khẩu mặc định).
+   * Không kiểm quyền: route gọi hàm này tự xác thực (API key của hệ thống sales).
+   * Đã có thì giữ nguyên (không đổi tên hiển thị, mật khẩu). Gọi đồng thời cùng tên đăng nhập:
+   * bên thua ràng buộc unique đọc lại tài khoản bên kia vừa tạo.
+   */
+  async findOrCreate(
+    actor: MeetingUser | null,
+    dto: { username: string; name: string },
+  ): Promise<{ user: UserView; created: boolean }> {
+    const username = dto.username.toLowerCase();
+    const existing = await this.repo.findOneBy({ username });
+    if (existing) return { user: toUserView(existing), created: false };
+    try {
+      const user = await this.create(actor, {
+        username,
+        name: dto.name,
+        password: DEFAULT_USER_PASSWORD,
+      });
+      return { user, created: true };
+    } catch (error) {
+      const raced = await this.repo.findOneBy({ username });
+      if (raced) return { user: toUserView(raced), created: false };
+      throw error;
+    }
   }
 
   async list(q?: string): Promise<UserView[]> {

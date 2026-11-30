@@ -9,12 +9,21 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
+import { SalesApiKeyGuard } from '../auth/api-key.guard';
 import type { MeetingUser } from '../auth/auth.types';
 import { AllowGuest, CurrentUser, Public } from '../auth/decorators';
+import { UsersService } from '../users/users.service';
 import {
   CreateMeetingDto,
+  CreateMeetingWithUserDto,
   GuestJoinDto,
   ScheduleMeetingDto,
 } from './dto/create-meeting.dto';
@@ -35,7 +44,10 @@ import { MeetingsService } from './meetings.service';
 @ApiBearerAuth('access-token')
 @Controller('meetings')
 export class MeetingsController {
-  constructor(private readonly meetings: MeetingsService) {}
+  constructor(
+    private readonly meetings: MeetingsService,
+    private readonly users: UsersService,
+  ) {}
 
   @Post()
   @ApiOperation({
@@ -43,6 +55,22 @@ export class MeetingsController {
   })
   create(@CurrentUser() user: MeetingUser, @Body() dto: CreateMeetingDto) {
     return this.meetings.create(user, dto);
+  }
+
+  @Public()
+  @UseGuards(SalesApiKeyGuard)
+  @Post('with-user')
+  @ApiSecurity('sales-api-key')
+  @ApiOperation({
+    summary:
+      'Hệ thống sales (header X-Api-Key) tạo cuộc họp kèm tài khoản chủ trì: tên đăng nhập chưa có thì tạo tài khoản (mật khẩu mặc định ichi2026), đã có thì bỏ qua bước tạo và chỉ tạo cuộc họp cho tài khoản đó',
+  })
+  async createWithUser(@Body() dto: CreateMeetingWithUserDto) {
+    const { user: owner, created } = await this.users.findOrCreate(null, dto);
+    const result = await this.meetings.createForUser(owner.id, {
+      title: dto.title,
+    });
+    return { ...result, user: owner, userCreated: created };
   }
 
   @Post('schedule')

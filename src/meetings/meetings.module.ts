@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { UsersModule } from '../users/users.module';
 import { LiveKitService } from '../livekit/livekit.service';
 import { MeetingExpiryService } from './meeting-expiry.service';
 import { MeetingWebhookController } from './meeting-webhook.controller';
@@ -7,6 +8,7 @@ import { MeetingsController } from './meetings.controller';
 import { MeetingsService } from './meetings.service';
 
 @Module({
+  imports: [UsersModule],
   controllers: [MeetingsController, MeetingWebhookController],
   providers: [
     MeetingsService,

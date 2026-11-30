@@ -1,4 +1,10 @@
-import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import {
+  ApiProperty,
+  ApiPropertyOptional,
+  IntersectionType,
+  OmitType,
+  PickType,
+} from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -17,6 +23,7 @@ import {
   Min,
   MinDate,
 } from 'class-validator';
+import { CreateUserDto } from '../../users/dto/user.dto';
 
 /** Lên lịch xa nhất 1 năm. */
 export const MAX_SCHEDULE_AHEAD_MS = 365 * 24 * 60 * 60 * 1000;
@@ -97,3 +104,12 @@ export class GuestJoinDto {
   @MaxLength(100)
   name: string;
 }
+
+/**
+ * Tạo cuộc họp kèm tài khoản chủ trì theo tên đăng nhập: chưa có tài khoản thì tạo (mật khẩu mặc định),
+ * đã có thì dùng lại tài khoản đó (không đổi tên hiển thị/mật khẩu).
+ */
+export class CreateMeetingWithUserDto extends IntersectionType(
+  PickType(CreateUserDto, ['username', 'name'] as const),
+  PickType(CreateMeetingDto, ['title'] as const),
+) {}

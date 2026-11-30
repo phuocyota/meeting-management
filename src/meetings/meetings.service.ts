@@ -158,6 +158,30 @@ export class MeetingsService {
   }
 
   /**
+   * Tạo cuộc họp thay cho một tài khoản (tài khoản đó là chủ trì). Tên và hạng đọc từ DB.
+   * Trả kết quả như `create`: token LiveKit cấp cho chủ trì.
+   */
+  async createForUser(
+    userId: string,
+    dto: CreateMeetingDto,
+  ): Promise<JoinResult> {
+    const owner = await this.dataSource
+      .getRepository(UserEntity)
+      .findOneBy({ id: userId });
+    if (!owner) throw new NotFoundException('Tài khoản không còn tồn tại');
+    return this.create(
+      {
+        userId: owner.id,
+        name: owner.name,
+        kind: 'user',
+        meetingId: null,
+        role: owner.role,
+      },
+      dto,
+    );
+  }
+
+  /**
    * Lên lịch họp: chưa tạo phòng LiveKit, chưa cấp token. Trước giờ hẹn chỉ chủ trì/đồng chủ trì vào
    * được (để chuẩn bị); tới giờ thì ai có link cũng vào thẳng vì cuộc họp không có phòng chờ.
    */

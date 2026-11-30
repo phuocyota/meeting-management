@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { corsOptionsDelegate } from './config/cors';
 import { configureHttpApplication } from './http-app';
 
 async function bootstrap() {
@@ -10,14 +11,7 @@ async function bootstrap() {
     rawBody: true,
   });
 
-  const origins =
-    process.env.MEETING_CORS_ORIGIN?.split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean) ?? [];
-  app.enableCors({
-    origin: origins.length ? origins : true,
-    credentials: true,
-  });
+  app.enableCors(corsOptionsDelegate());
   configureHttpApplication(app);
 
   const swaggerConfig = new DocumentBuilder()
@@ -27,6 +21,10 @@ async function bootstrap() {
     .addBearerAuth(
       { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
       'access-token',
+    )
+    .addApiKey(
+      { type: 'apiKey', in: 'header', name: 'X-Api-Key' },
+      'sales-api-key',
     )
     .build();
   SwaggerModule.setup(

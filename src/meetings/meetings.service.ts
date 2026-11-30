@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { DataSource, type EntityManager, In } from 'typeorm';
+import { DataSource, type EntityManager, In, LessThanOrEqual } from 'typeorm';
 import { isGuest, type MeetingUser } from '../auth/auth.types';
 import { signToken } from '../auth/tokens';
 import { UserEntity } from '../database/entities/user.entity';
@@ -34,6 +34,11 @@ import {
   SETTING_KEYS,
   type UpdateSettingsDto,
 } from './dto/update-settings.dto';
+import {
+  meetingDurationLimitMs,
+  meetingExpired,
+  meetingOpen,
+} from './meeting-limits';
 import { blockedSources, effectivePermission } from './meeting-permissions';
 import {
   HAND_RAISED_ATTRIBUTE,
@@ -51,6 +56,8 @@ export interface MeetingView {
   settings: MeetingSettings;
   /** Giờ bắt đầu đã hẹn; null nếu họp ngay. */
   scheduledAt: Date | null;
+  /** Giờ tự kết thúc (cuộc họp của tài khoản basic); null: không giới hạn. */
+  expiresAt: Date | null;
   /** Link vào cuộc họp trên FE (`MEETING_FE_URL`/meeting/:id); null nếu chưa cấu hình. */
   joinUrl: string | null;
   createdAt: Date;
@@ -188,6 +195,18 @@ export class MeetingsService {
     const id = randomUUID();
 
     return this.dataSource.transaction(async (m) => {
+      // Hạng đọc lại từ DB trong cùng giao dịch, không tin dữ liệu của request.
+      const creator = await m
+        .getRepository(UserEntity)
+        .findOneBy({ id: user.userId });
+      if (!creator) throw new NotFoundException('Tài khoản không còn tồn tại');
+      const limitMs = meetingDurationLimitMs(creator.role);
+      // Hạn tính từ lúc tạo, nên cuộc họp hẹn giờ của tài khoản basic sẽ hết trước khi bắt đầu.
+      if (limitMs !== null && options.scheduledAt) {
+        throw new ForbiddenException(
+          'Tài khoản thường chỉ tạo được cuộc họp ngay, không lên lịch được',
+        );
+      }
       const coHosts = coHostIds.length
         ? await m.getRepository(UserEntity).findBy({ id: In(coHostIds) })
         : [];
@@ -204,6 +223,7 @@ export class MeetingsService {
           hostId: user.userId,
           waitingRoom: options.waitingRoom,
           scheduledAt: options.scheduledAt,
+          expiresAt: limitMs === null ? null : new Date(+now + limitMs),
           maxParticipants:
             dto.maxParticipants ??
             Math.min(500, numberEnv('LIVEKIT_ROOM_MAX_PARTICIPANTS', 100)),
@@ -252,7 +272,7 @@ export class MeetingsService {
         relations: { meeting: true },
       });
     return members
-      .filter((member) => member.meeting?.status === 'active')
+      .filter((member) => member.meeting && meetingOpen(member.meeting))
       .sort((a, b) => +b.meeting!.createdAt - +a.meeting!.createdAt)
       .map((member) => toMeetingView(member.meeting!, member));
   }
@@ -361,7 +381,7 @@ export class MeetingsService {
       .getRepository(MeetingEntity)
       .findOneBy({ id });
     if (!meeting) throw new NotFoundException(NOT_FOUND);
-    if (meeting.status !== 'active') throw new NotFoundException(ENDED);
+    if (!meetingOpen(meeting)) throw new NotFoundException(ENDED);
     // Khách không bao giờ là admin: chưa tới giờ hẹn thì chưa cấp token khách.
     if (notStarted(meeting)) {
       return {
@@ -568,17 +588,55 @@ export class MeetingsService {
   /** Kết thúc cho mọi người. Đã commit thì không thất bại vì LiveKit lỗi; webhook vẫn chặn người vào lại. */
   async end(user: MeetingUser, id: string) {
     const { meeting } = await this.adminPhase(user, id, async (m, meeting) => {
-      meeting.status = 'ended';
-      meeting.endedAt = new Date();
-      meeting.endedBy = user.userId;
-      await m.getRepository(MeetingEntity).save(meeting);
+      await this.markEnded(m, meeting, user.userId);
       return null;
     });
-    const applied = await this.bestEffort('đóng phòng LiveKit', async () => {
+    const applied = await this.closeRoom(meeting);
+    return { ...toMeetingView(meeting, null), applied };
+  }
+
+  /**
+   * Kết thúc các cuộc họp đã quá hạn (endedBy null), rồi đóng phòng LiveKit để ngắt mọi người.
+   * Gọi định kỳ từ MeetingExpiryService; khóa dòng và kiểm lại trạng thái nên chạy song song vẫn an toàn.
+   */
+  async endExpired(now = new Date()): Promise<number> {
+    const due = await this.dataSource.getRepository(MeetingEntity).find({
+      select: { id: true },
+      where: { status: 'active', expiresAt: LessThanOrEqual(now) },
+    });
+    let ended = 0;
+    for (const { id } of due) {
+      const meeting = await this.dataSource.transaction(async (m) => {
+        const meeting = await this.lockMeeting(m, id);
+        if (meeting.status !== 'active') return null;
+        await this.markEnded(m, meeting, null, now);
+        return meeting;
+      });
+      if (!meeting) continue;
+      await this.closeRoom(meeting);
+      ended++;
+    }
+    return ended;
+  }
+
+  private async markEnded(
+    m: EntityManager,
+    meeting: MeetingEntity,
+    endedBy: string | null,
+    at = new Date(),
+  ) {
+    meeting.status = 'ended';
+    meeting.endedAt = at;
+    meeting.endedBy = endedBy;
+    await m.getRepository(MeetingEntity).save(meeting);
+  }
+
+  /** Gọi sau khi DB đã commit; true khi đã xoá phòng (mọi người bị ngắt). */
+  private closeRoom(meeting: MeetingEntity) {
+    return this.bestEffort('đóng phòng LiveKit', async () => {
       await this.livekit.deleteRoom(meeting.roomName);
       return true;
     });
-    return { ...toMeetingView(meeting, null), applied };
   }
 
   /**
@@ -848,7 +906,7 @@ export class MeetingsService {
       .getRepository(MeetingEntity)
       .findOneBy({ id });
     if (!meeting) throw new NotFoundException(NOT_FOUND);
-    if (meeting.status !== 'active') throw new NotFoundException(ENDED);
+    if (!meetingOpen(meeting)) throw new NotFoundException(ENDED);
     const member = await this.dataSource
       .getRepository(MeetingMemberEntity)
       .findOneBy({ meetingId: id, userId });
@@ -881,7 +939,8 @@ export class MeetingsService {
 
   private async lockActiveMeeting(m: EntityManager, id: string) {
     const meeting = await this.lockMeeting(m, id);
-    if (meeting.status !== 'active') throw new NotFoundException(ENDED);
+    // Quá hạn mà bộ quét chưa kịp kết thúc: coi như đã kết thúc.
+    if (!meetingOpen(meeting)) throw new NotFoundException(ENDED);
     return meeting;
   }
 
@@ -937,6 +996,10 @@ export class MeetingsService {
       maxParticipants: meeting.maxParticipants,
     });
     const { token, expiresAt } = await this.livekit.createToken({
+      // Token LiveKit không sống lâu hơn cuộc họp có hạn quá 1 phút.
+      ttlSeconds: meeting.expiresAt
+        ? Math.max(60, Math.ceil((+meeting.expiresAt - Date.now()) / 1000) + 60)
+        : undefined,
       identity: member.userId,
       name: member.displayName ?? undefined,
       metadata: participantMetadata(member),
@@ -1095,9 +1158,11 @@ function toMeetingView(
     hostId: meeting.hostId,
     waitingRoom: meeting.waitingRoom,
     maxParticipants: meeting.maxParticipants,
-    status: meeting.status,
+    // Quá hạn mà bộ quét chưa chạy thì báo ended luôn.
+    status: meetingExpired(meeting) ? 'ended' : meeting.status,
     settings: toSettings(meeting),
     scheduledAt: meeting.scheduledAt,
+    expiresAt: meeting.expiresAt,
     joinUrl: meetingJoinUrl(meeting.id),
     createdAt: meeting.createdAt,
     endedAt: meeting.endedAt,

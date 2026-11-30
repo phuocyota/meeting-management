@@ -3,6 +3,8 @@ import {
   Controller,
   Get,
   HttpCode,
+  Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -14,7 +16,9 @@ import {
   CreateUserDto,
   ListUsersQueryDto,
   LoginDto,
+  RegisterDto,
   UpdateMeDto,
+  UpdateRoleDto,
 } from './dto/user.dto';
 import { UsersService } from './users.service';
 
@@ -29,6 +33,16 @@ export class AuthController {
   @ApiOperation({ summary: 'Đăng nhập bằng tên đăng nhập và mật khẩu' })
   login(@Body() dto: LoginDto) {
     return this.users.login(dto.username, dto.password);
+  }
+
+  @Public()
+  @Post('register')
+  @ApiOperation({
+    summary:
+      'Tự tạo tài khoản (hạng basic) và đăng nhập luôn; trả phiên như /auth/login',
+  })
+  register(@Body() dto: RegisterDto) {
+    return this.users.register(dto);
   }
 
   @Get('me')
@@ -54,10 +68,24 @@ export class UsersController {
 
   @Post()
   @ApiOperation({
-    summary: 'Tạo tài khoản (người tạo được ghi vào created_by)',
+    summary:
+      'Admin tạo tài khoản cho người khác (chọn được hạng; người tạo ghi vào created_by)',
   })
   create(@CurrentUser() user: MeetingUser, @Body() dto: CreateUserDto) {
-    return this.users.create(user, dto);
+    return this.users.createByAdmin(user, dto);
+  }
+
+  @Patch(':id/role')
+  @ApiOperation({
+    summary:
+      'Admin đổi hạng tài khoản (basic: cuộc họp giới hạn thời lượng; pro/admin: không giới hạn)',
+  })
+  setRole(
+    @CurrentUser() user: MeetingUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateRoleDto,
+  ) {
+    return this.users.setRole(user, id.toLowerCase(), dto.role);
   }
 
   @Get()

@@ -4,6 +4,7 @@ import { DataSource } from 'typeorm';
 import { MeetingMemberEntity } from '../database/entities/meeting-member.entity';
 import { MeetingEntity } from '../database/entities/meeting.entity';
 import { LiveKitService } from '../livekit/livekit.service';
+import { meetingOpen } from './meeting-limits';
 import { parseMeetingRoomName } from './meeting-room';
 import { effectivePermission, isRestricted } from './meeting-permissions';
 
@@ -42,13 +43,10 @@ export class MeetingWebhookService {
       .getRepository(MeetingMemberEntity)
       .findOneBy({ meetingId, userId: identity });
 
-    if (
-      meeting.status !== 'active' ||
-      !member ||
-      member.status !== 'admitted'
-    ) {
+    const open = meetingOpen(meeting);
+    if (!open || !member || member.status !== 'admitted') {
       this.logger.log(
-        `Mời ${identity} ra khỏi ${roomName}: ${meeting.status !== 'active' ? 'cuộc họp đã kết thúc' : (member?.status ?? 'không phải thành viên')}`,
+        `Mời ${identity} ra khỏi ${roomName}: ${!open ? 'cuộc họp đã kết thúc' : (member?.status ?? 'không phải thành viên')}`,
       );
       await this.livekit.removeParticipant(roomName, identity);
       return;

@@ -11,6 +11,7 @@ export interface IssuedToken {
   identity: string;
   metadata?: string;
   grant: VideoGrant;
+  ttlSeconds?: number;
 }
 
 /** LiveKit giả: ghi lại mọi lệnh gọi để test kiểm tra. */

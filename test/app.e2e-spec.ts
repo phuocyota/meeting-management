@@ -228,4 +228,94 @@ describe('Meeting service (e2e)', () => {
       .set(guestAuth)
       .expect(403);
   });
+
+  it('tự đăng ký -> hạng basic, cuộc họp có hạn, không tạo được tài khoản khác; admin đổi hạng', async () => {
+    const registered = await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ name: ' Hoa ', username: 'Hoa', password: 'mat-khau-1' })
+      .expect(201);
+    const session = registered.body as {
+      accessToken: string;
+      user: { id: string; username: string; role: string };
+    };
+    expect(session.user).toMatchObject({ username: 'hoa', role: 'basic' });
+    const auth = { Authorization: `Bearer ${session.accessToken}` };
+
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ name: 'X', username: 'hoa', password: 'mat-khau-1' })
+      .expect(409);
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({ name: 'X', username: 'ab', password: 'ngan', role: 'admin' })
+      .expect(400);
+
+    const created = await request(app.getHttpServer())
+      .post('/meetings')
+      .set(auth)
+      .send({ title: 'Họp nhanh' })
+      .expect(201);
+    expect(
+      (created.body as { meeting: { expiresAt: string | null } }).meeting
+        .expiresAt,
+    ).toEqual(expect.any(String));
+    await request(app.getHttpServer())
+      .post('/meetings/schedule')
+      .set(auth)
+      .send({
+        title: 'Hẹn',
+        scheduledAt: new Date(Date.now() + 3600_000).toISOString(),
+      })
+      .expect(403);
+    await request(app.getHttpServer())
+      .post('/users')
+      .set(auth)
+      .send({ name: 'Y', username: 'yyy', password: 'mat-khau-1' })
+      .expect(403);
+    await request(app.getHttpServer())
+      .patch(`/users/${session.user.id}/role`)
+      .set(auth)
+      .send({ role: 'pro' })
+      .expect(403);
+
+    await new UsersService(dataSource).create(null, {
+      name: 'Quản trị',
+      username: 'root',
+      password: 'mat-khau-1',
+      role: 'admin',
+    });
+    const admin = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ username: 'root', password: 'mat-khau-1' })
+      .expect(200);
+    const adminAuth = {
+      Authorization: `Bearer ${(admin.body as { accessToken: string }).accessToken}`,
+    };
+    await request(app.getHttpServer())
+      .patch(`/users/${session.user.id}/role`)
+      .set(adminAuth)
+      .send({ role: 'vip' })
+      .expect(400);
+    await request(app.getHttpServer())
+      .patch(`/users/${session.user.id}/role`)
+      .set(adminAuth)
+      .send({ role: 'pro' })
+      .expect(200);
+
+    // Hạng mới có hiệu lực ngay với token cũ.
+    await request(app.getHttpServer())
+      .get('/auth/me')
+      .set(auth)
+      .expect(200)
+      .expect((res) => expect(res.body).toMatchObject({ role: 'pro' }));
+    const unlimited = await request(app.getHttpServer())
+      .post('/meetings')
+      .set(auth)
+      .send({ title: 'Không giới hạn' })
+      .expect(201);
+    expect(
+      (unlimited.body as { meeting: { expiresAt: string | null } }).meeting
+        .expiresAt,
+    ).toBeNull();
+  });
 });

@@ -3,6 +3,8 @@ import type { DataSource } from 'typeorm';
 import { createFakeLiveKit } from '../../test/support/fake-livekit';
 import { createTestDataSource } from '../../test/support/pg-mem';
 import type { MeetingUser } from '../auth/auth.types';
+import { MeetingEntity } from '../database/entities/meeting.entity';
+import { UserEntity } from '../database/entities/user.entity';
 import { MeetingWebhookService } from './meeting-webhook.service';
 import { MeetingsService } from './meetings.service';
 
@@ -34,6 +36,13 @@ describe('MeetingWebhookService', () => {
     lk = createFakeLiveKit();
     meetings = new MeetingsService(dataSource, lk.livekit);
     webhooks = new MeetingWebhookService(dataSource, lk.livekit);
+    await dataSource.getRepository(UserEntity).save({
+      id: uid(1),
+      name: 'User 1',
+      username: 'user1',
+      password: 'x',
+      role: 'pro',
+    });
     ({
       meeting: { id },
     } = await meetings.create(user(1), { title: 'A', waitingRoom: false }));
@@ -45,6 +54,14 @@ describe('MeetingWebhookService', () => {
 
   afterEach(async () => {
     await dataSource.destroy();
+  });
+
+  it('đẩy ra người vào cuộc họp đã quá hạn dù bộ quét chưa chạy', async () => {
+    await dataSource
+      .getRepository(MeetingEntity)
+      .update({ id }, { expiresAt: new Date(Date.now() - 1000) });
+    await webhooks.handle(joined(room, uid(2)));
+    expect(lk.calls.removed).toEqual([{ room, identity: uid(2) }]);
   });
 
   it('để yên người đã được vào', async () => {

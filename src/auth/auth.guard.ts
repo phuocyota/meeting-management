@@ -71,6 +71,7 @@ export class MeetingAuthGuard implements CanActivate {
       name: user.name,
       kind: 'user',
       meetingId: null,
+      role: user.role,
     };
     return true;
   }

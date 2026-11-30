@@ -1,6 +1,7 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -8,6 +9,9 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { USER_ROLES, type UserRole } from '../../database/entities/user.entity';
+
+const ROLE_MESSAGE = 'Hạng tài khoản phải là basic, pro hoặc admin';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -55,6 +59,23 @@ export class CreateUserDto {
   @MinLength(8, { message: 'Mật khẩu tối thiểu 8 ký tự' })
   @MaxLength(200)
   password: string;
+
+  @ApiPropertyOptional({
+    description: 'Hạng tài khoản (chỉ admin tạo tài khoản), mặc định basic',
+    enum: USER_ROLES,
+  })
+  @IsOptional()
+  @IsIn(USER_ROLES, { message: ROLE_MESSAGE })
+  role?: UserRole;
+}
+
+/** Tự đăng ký ở màn đăng nhập: luôn là basic. */
+export class RegisterDto extends OmitType(CreateUserDto, ['role'] as const) {}
+
+export class UpdateRoleDto {
+  @ApiProperty({ enum: USER_ROLES })
+  @IsIn(USER_ROLES, { message: ROLE_MESSAGE })
+  role: UserRole;
 }
 
 export class UpdateMeDto {

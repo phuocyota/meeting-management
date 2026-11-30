@@ -207,9 +207,14 @@ export class LiveKitService {
     name?: string;
     metadata?: string;
     grant: VideoGrant;
+    /** Rút ngắn hạn token (không vượt quá mặc định), ví dụ cho cuộc họp có hạn. */
+    ttlSeconds?: number;
   }): Promise<{ token: string; expiresAt: string }> {
     const { apiKey, apiSecret } = this.credentials();
-    const ttl = this.tokenTtlSeconds;
+    const ttl = Math.min(
+      this.tokenTtlSeconds,
+      input.ttlSeconds ?? this.tokenTtlSeconds,
+    );
     const accessToken = new AccessToken(apiKey, apiSecret, {
       identity: input.identity,
       name: input.name,

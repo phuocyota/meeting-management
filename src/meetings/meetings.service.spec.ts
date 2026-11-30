@@ -44,6 +44,8 @@ describe('MeetingsService', () => {
         name: `Nhân viên ${i + 1}`,
         username: `user${i + 1}`,
         password: 'x',
+        // Hạng pro: cuộc họp không giới hạn thời lượng (giới hạn basic kiểm riêng ở dưới).
+        role: 'pro' as const,
       })),
     );
   });
@@ -750,6 +752,115 @@ describe('MeetingsService', () => {
       expect(lk.calls.data.filter((d) => d.topic === 'meeting.lobby')).toEqual(
         [],
       );
+    });
+  });
+
+  describe('giới hạn thời lượng tài khoản basic', () => {
+    const BASIC = staff(5);
+    const MIN = 60_000;
+    beforeEach(async () => {
+      await dataSource
+        .getRepository(UserEntity)
+        .update({ id: BASIC.userId }, { role: 'basic' });
+    });
+    const expire = (id: string) =>
+      dataSource
+        .getRepository(MeetingEntity)
+        .update({ id }, { expiresAt: new Date(Date.now() - 1000) });
+
+    it('cuộc họp của basic hết hạn sau 15 phút kể từ lúc tạo; pro không có hạn', async () => {
+      const before = Date.now();
+      const basic = await service.create(BASIC, {
+        title: 'Thử',
+        waitingRoom: false,
+      });
+      const expiresAt = +basic.meeting.expiresAt!;
+      expect(expiresAt).toBeGreaterThanOrEqual(before + 15 * MIN);
+      expect(expiresAt).toBeLessThanOrEqual(Date.now() + 15 * MIN);
+      // Token LiveKit không sống quá cuộc họp + 1 phút.
+      const ttl = lk.calls.tokens.at(-1)?.ttlSeconds ?? Infinity;
+      expect(ttl).toBeLessThanOrEqual(16 * 60);
+
+      const pro = await service.create(HOST, { title: 'Pro' });
+      expect(pro.meeting.expiresAt).toBeNull();
+      expect(lk.calls.tokens.at(-1)).toMatchObject({ ttlSeconds: undefined });
+    });
+
+    it('thời lượng chỉnh được bằng MEETING_BASIC_MAX_MINUTES', async () => {
+      process.env.MEETING_BASIC_MAX_MINUTES = '5';
+      try {
+        const before = Date.now();
+        const result = await service.create(BASIC, { title: 'Thử' });
+        expect(+result.meeting.expiresAt!).toBeLessThanOrEqual(
+          Date.now() + 5 * MIN,
+        );
+        expect(+result.meeting.expiresAt!).toBeGreaterThanOrEqual(
+          before + 5 * MIN,
+        );
+      } finally {
+        delete process.env.MEETING_BASIC_MAX_MINUTES;
+      }
+    });
+
+    it('basic không lên lịch được', async () => {
+      await expect(
+        service.schedule(BASIC, {
+          title: 'Hẹn',
+          scheduledAt: new Date(Date.now() + 3600_000),
+        }),
+      ).rejects.toThrow('Tài khoản thường chỉ tạo được cuộc họp ngay');
+    });
+
+    it('quá hạn: API coi như đã kết thúc trước khi bộ quét chạy', async () => {
+      const { meeting } = await service.create(BASIC, {
+        title: 'Thử',
+        waitingRoom: false,
+      });
+      await expire(meeting.id);
+      await expect(service.join(OTHER, meeting.id)).rejects.toThrow(
+        'Cuộc họp đã kết thúc',
+      );
+      await expect(service.guestJoin(meeting.id, 'Khách')).rejects.toThrow(
+        'Cuộc họp đã kết thúc',
+      );
+      await expect(service.findOne(BASIC, meeting.id)).resolves.toMatchObject({
+        status: 'ended',
+      });
+      expect(await service.listMine(BASIC)).toEqual([]);
+    });
+
+    it('bộ quét kết thúc cuộc họp quá hạn (endedBy null), xoá phòng LiveKit, chạy lại không làm gì', async () => {
+      const { meeting } = await service.create(BASIC, { title: 'Hết giờ' });
+      const { meeting: other } = await service.create(BASIC, { title: 'Còn' });
+      await expire(meeting.id);
+
+      expect(await service.endExpired()).toBe(1);
+      const stored = await dataSource
+        .getRepository(MeetingEntity)
+        .findOneByOrFail({ id: meeting.id });
+      expect(stored).toMatchObject({ status: 'ended', endedBy: null });
+      expect(stored.endedAt).toBeInstanceOf(Date);
+      expect(lk.calls.deleted).toEqual([`meeting-${meeting.id}`]);
+      await expect(
+        dataSource
+          .getRepository(MeetingEntity)
+          .findOneByOrFail({ id: other.id }),
+      ).resolves.toMatchObject({ status: 'active' });
+
+      expect(await service.endExpired()).toBe(0);
+      expect(lk.calls.deleted).toHaveLength(1);
+    });
+
+    it('nâng hạng sau khi tạo không đổi hạn cuộc họp đã có; cuộc họp mới không có hạn', async () => {
+      const { meeting } = await service.create(BASIC, { title: 'Trước' });
+      await dataSource
+        .getRepository(UserEntity)
+        .update({ id: BASIC.userId }, { role: 'pro' });
+      await expect(service.findOne(BASIC, meeting.id)).resolves.toMatchObject({
+        expiresAt: meeting.expiresAt,
+      });
+      const after = await service.create(BASIC, { title: 'Sau' });
+      expect(after.meeting.expiresAt).toBeNull();
     });
   });
 });

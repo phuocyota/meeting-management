@@ -1,21 +1,24 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { DataSource, ILike } from 'typeorm';
-import type { MeetingUser } from '../auth/auth.types';
+import { isSystemAdmin, type MeetingUser } from '../auth/auth.types';
 import { hashPassword, verifyPassword } from '../auth/password';
 import { signToken } from '../auth/tokens';
-import { UserEntity } from '../database/entities/user.entity';
-import type { CreateUserDto, UpdateMeDto } from './dto/user.dto';
+import { UserEntity, type UserRole } from '../database/entities/user.entity';
+import type { CreateUserDto, RegisterDto, UpdateMeDto } from './dto/user.dto';
 
 export interface UserView {
   id: string;
   name: string;
   username: string;
+  role: UserRole;
   createdAt: Date;
   updatedAt: Date;
   createdBy: string | null;
@@ -23,8 +26,19 @@ export interface UserView {
 }
 
 const INVALID_LOGIN = 'Tên đăng nhập hoặc mật khẩu không đúng';
+const ADMIN_ONLY = 'Chỉ quản trị viên được thực hiện thao tác này';
 
-/** Tài khoản của hệ thống meeting. Không có phân quyền hệ thống: mọi tài khoản đều tạo được tài khoản khác. */
+/** Phiên đăng nhập trả cho FE (dùng chung cho đăng nhập và đăng ký). */
+export interface SessionView {
+  accessToken: string;
+  expiresAt: string;
+  user: { id: string; name: string; username: string; role: UserRole };
+}
+
+/**
+ * Tài khoản của hệ thống meeting. Ai cũng tự đăng ký được (hạng basic); chỉ admin tạo tài khoản
+ * cho người khác và đổi hạng.
+ */
 @Injectable()
 export class UsersService {
   private dummyHash?: Promise<string>;
@@ -38,7 +52,13 @@ export class UsersService {
   async login(username: string, password: string) {
     const user = await this.repo.findOne({
       where: { username: username.toLowerCase() },
-      select: { id: true, name: true, username: true, password: true },
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        role: true,
+        password: true,
+      },
     });
     // Vẫn băm khi không có tài khoản để thời gian phản hồi không lộ tên đăng nhập tồn tại.
     this.dummyHash ??= hashPassword(randomUUID());
@@ -47,19 +67,53 @@ export class UsersService {
       user?.password ?? (await this.dummyHash),
     );
     if (!user || !ok) throw new UnauthorizedException(INVALID_LOGIN);
-    const { accessToken, expiresAt } = signToken({
-      sub: user.id,
-      typ: 'user',
-      name: user.name,
-    });
-    return {
-      accessToken,
-      expiresAt,
-      user: { id: user.id, name: user.name, username: user.username },
-    };
+    return issueSession(user);
   }
 
-  /** actor null: tạo từ CLI (tài khoản đầu tiên). */
+  /** Tự đăng ký (công khai): luôn là basic, đăng nhập luôn. */
+  async register(dto: RegisterDto): Promise<SessionView> {
+    const user = await this.create(null, { ...dto, role: 'basic' });
+    return issueSession(user);
+  }
+
+  /** Admin tạo tài khoản cho người khác. */
+  async createByAdmin(actor: MeetingUser, dto: CreateUserDto) {
+    if (!isSystemAdmin(actor)) throw new ForbiddenException(ADMIN_ONLY);
+    return this.create(actor, dto);
+  }
+
+  /**
+   * Admin đổi hạng tài khoản; có hiệu lực ở request kế tiếp (guard đọc hạng từ DB).
+   * Không đổi hạn của cuộc họp đã tạo. Luôn phải còn ít nhất một admin.
+   */
+  async setRole(
+    actor: MeetingUser,
+    id: string,
+    role: UserRole,
+  ): Promise<UserView> {
+    if (!isSystemAdmin(actor)) throw new ForbiddenException(ADMIN_ONLY);
+    return this.dataSource.transaction(async (m) => {
+      const repo = m.getRepository(UserEntity);
+      // Khóa mọi admin để hai người không cùng lúc hạ hạng nhau tới khi hết admin.
+      const admins = await repo.find({
+        where: { role: 'admin' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const user = await repo.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!user) throw new NotFoundException('Tài khoản không tồn tại');
+      if (user.role === 'admin' && role !== 'admin' && admins.length <= 1) {
+        throw new ConflictException('Phải còn ít nhất một quản trị viên');
+      }
+      user.role = role;
+      user.updatedBy = actor.userId;
+      return toUserView(await repo.save(user));
+    });
+  }
+
+  /** actor null: tạo từ CLI hoặc tự đăng ký. Hạng mặc định basic. */
   async create(
     actor: MeetingUser | null,
     dto: CreateUserDto,
@@ -74,6 +128,7 @@ export class UsersService {
         name: dto.name,
         username,
         password: await hashPassword(dto.password),
+        role: dto.role ?? 'basic',
         createdBy: actor?.userId ?? null,
         updatedBy: actor?.userId ?? null,
       }),
@@ -109,6 +164,7 @@ export class UsersService {
         id: true,
         name: true,
         username: true,
+        role: true,
         password: true,
         createdAt: true,
         updatedAt: true,
@@ -135,11 +191,32 @@ function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
+function issueSession(
+  user: Pick<UserEntity, 'id' | 'name' | 'username' | 'role'>,
+): SessionView {
+  const { accessToken, expiresAt } = signToken({
+    sub: user.id,
+    typ: 'user',
+    name: user.name,
+  });
+  return {
+    accessToken,
+    expiresAt,
+    user: {
+      id: user.id,
+      name: user.name,
+      username: user.username,
+      role: user.role,
+    },
+  };
+}
+
 function toUserView(user: UserEntity): UserView {
   return {
     id: user.id,
     name: user.name,
     username: user.username,
+    role: user.role,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
     createdBy: user.createdBy,

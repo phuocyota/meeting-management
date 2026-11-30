@@ -15,6 +15,7 @@ export type MeetingStatus = 'active' | 'ended';
 // Ràng buộc khai báo cả ở đây (cùng tên với migration) để synchronize không xoá chúng.
 @Entity('meetings')
 @Index('idx_meetings_host_status', ['hostId', 'status'])
+@Index('idx_meetings_status_expires', ['status', 'expiresAt'])
 @Check('chk_meetings_status', `"status" IN ('active', 'ended')`)
 @Check('chk_meetings_ended', `("status" = 'ended') = ("ended_at" IS NOT NULL)`)
 @Check('chk_meetings_max_participants', `"max_participants" BETWEEN 2 AND 500`)
@@ -62,6 +63,10 @@ export class MeetingEntity {
   /** Giờ bắt đầu đã hẹn (null: họp ngay). Trước giờ này chỉ chủ trì/đồng chủ trì vào được. */
   @Column({ name: 'scheduled_at', type: 'timestamptz', nullable: true })
   scheduledAt: Date | null;
+
+  /** Hết hạn (cuộc họp của tài khoản basic); null: không giới hạn. Quá hạn thì server tự kết thúc. */
+  @Column({ name: 'expires_at', type: 'timestamptz', nullable: true })
+  expiresAt: Date | null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

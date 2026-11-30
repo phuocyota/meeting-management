@@ -65,6 +65,7 @@ describe('MeetingAuthGuard', () => {
       name: 'Tên trong DB',
       kind: 'user',
       meetingId: null,
+      role: 'basic',
     });
   });
 

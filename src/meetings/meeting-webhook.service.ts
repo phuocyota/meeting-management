@@ -1,11 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { WebhookEvent } from 'livekit-server-sdk';
 import { DataSource } from 'typeorm';
 import { MeetingMemberEntity } from '../database/entities/meeting-member.entity';
 import { MeetingEntity } from '../database/entities/meeting.entity';
 import { LiveKitService } from '../livekit/livekit.service';
+import { RecordingWebhookService } from '../recordings/recording-webhook.service';
 import { meetingOpen } from './meeting-limits';
-import { parseMeetingRoomName } from './meeting-room';
+import { isHumanParticipant, parseMeetingRoomName } from './meeting-room';
 import { effectivePermission, isRestricted } from './meeting-permissions';
 
 /**
@@ -22,10 +23,17 @@ export class MeetingWebhookService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly livekit: LiveKitService,
+    @Optional() private readonly recordings?: RecordingWebhookService,
   ) {}
 
   async handle(event: WebhookEvent): Promise<void> {
+    if (this.recordings?.handles(event)) {
+      await this.recordings.handle(event);
+      return;
+    }
     if (event.event !== 'participant_joined') return;
+    // Bot ghi hình (Egress), agent, SIP… không có dòng thành viên: không được mời ra.
+    if (!isHumanParticipant(event.participant)) return;
     const roomName = event.room?.name ?? '';
     const meetingId = parseMeetingRoomName(roomName);
     const identity = event.participant?.identity;

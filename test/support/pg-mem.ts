@@ -30,8 +30,13 @@ export async function createTestDataSource(): Promise<DataSource> {
   });
   // pg-mem bỏ qua WHERE của unique index một phần (uq_meeting_members_host) nên coi meeting_id là duy nhất
   // và tra cứu sai dòng. Bỏ index này khi test; ràng buộc đã được kiểm ở migration spec (PGlite).
+  // Tương tự cho các partial unique index của ghi hình; pg-mem cũng không có advisory lock.
   db.public.interceptQueries((sql) =>
-    /CREATE UNIQUE INDEX "uq_meeting_members_host"/.test(sql) ? [] : null,
+    /CREATE UNIQUE INDEX "(uq_meeting_members_host|uq_meeting_recordings_active|uq_meeting_recording_schedules_pending)"/.test(
+      sql,
+    ) || /pg_advisory_xact_lock/.test(sql)
+      ? []
+      : null,
   );
   const dataSource = db.adapters.createTypeormDataSource({
     type: 'postgres',

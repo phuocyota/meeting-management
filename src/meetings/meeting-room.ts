@@ -22,7 +22,25 @@ export const MEETING_TOPICS = {
   lobby: 'meeting.lobby',
   roles: 'meeting.roles',
   settings: 'meeting.settings',
+  /** Trạng thái ghi hình và lịch tự ghi, gửi cho toàn phòng. */
+  recording: 'meeting.recording',
 } as const;
 
 /** Participant attribute (do server đặt) ghi thời điểm giơ tay, ISO 8601; vắng nghĩa là chưa giơ tay. */
 export const HAND_RAISED_ATTRIBUTE = 'handRaisedAt';
+
+/** ParticipantInfo.kind: 0 = STANDARD (người dùng); còn lại là Egress, Ingress, SIP, Agent… */
+const STANDARD_KIND = 0;
+
+/**
+ * Người thật (không phải bot ghi hình/agent). Bot Egress vào phòng bằng participant ẩn `kind=EGRESS`;
+ * webhook không được mời nó ra vì nó không có dòng thành viên.
+ */
+export function isHumanParticipant(
+  info: { kind?: number; permission?: { recorder?: boolean } } | undefined,
+): boolean {
+  if (!info) return false;
+  return (
+    (info.kind ?? STANDARD_KIND) === STANDARD_KIND && !info.permission?.recorder
+  );
+}

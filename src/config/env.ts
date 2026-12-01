@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
 import { Logger } from '@nestjs/common';
+import { recordingEnvErrors } from '../recordings/recording-config';
 
 /** Thư mục gốc của repo (src/config hoặc dist/config -> ../..). */
 const projectRoot = resolve(__dirname, '..', '..');
@@ -96,7 +97,11 @@ export function meetingJoinUrl(
 export function validateEnv(
   config: Record<string, unknown>,
 ): Record<string, unknown> {
-  const errors = [...webhookEnvErrors(config), ...feUrlErrors(config)];
+  const errors = [
+    ...webhookEnvErrors(config),
+    ...feUrlErrors(config),
+    ...recordingEnvErrors(config),
+  ];
   if (errors.length) {
     throw new Error(`Cấu hình môi trường không hợp lệ: ${errors.join('; ')}`);
   }

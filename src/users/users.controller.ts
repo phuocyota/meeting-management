@@ -17,15 +17,20 @@ import {
   ListUsersQueryDto,
   LoginDto,
   RegisterDto,
+  TicketLoginDto,
   UpdateMeDto,
   UpdateRoleDto,
 } from './dto/user.dto';
+import { LoginTicketsService } from './login-tickets.service';
 import { UsersService } from './users.service';
 
 @ApiTags('Đăng nhập')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly users: UsersService) {}
+  constructor(
+    private readonly users: UsersService,
+    private readonly tickets: LoginTicketsService,
+  ) {}
 
   @Public()
   @Post('login')
@@ -33,6 +38,17 @@ export class AuthController {
   @ApiOperation({ summary: 'Đăng nhập bằng tên đăng nhập và mật khẩu' })
   login(@Body() dto: LoginDto) {
     return this.users.login(dto.username, dto.password);
+  }
+
+  @Public()
+  @Post('ticket')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Đổi vé trong link vào thẳng cuộc họp lấy phiên đăng nhập (như /auth/login, kèm meetingId). Vé dùng một lần',
+  })
+  ticket(@Body() dto: TicketLoginDto) {
+    return this.tickets.redeem(dto.ticket);
   }
 
   @Public()

@@ -20,11 +20,13 @@ import {
 import { SalesApiKeyGuard } from '../auth/api-key.guard';
 import type { MeetingUser } from '../auth/auth.types';
 import { AllowGuest, CurrentUser, Public } from '../auth/decorators';
+import { LoginTicketsService } from '../users/login-tickets.service';
 import { UsersService } from '../users/users.service';
 import {
   CreateMeetingDto,
   CreateMeetingWithUserDto,
   GuestJoinDto,
+  MeetingLoginLinkDto,
   ScheduleMeetingDto,
 } from './dto/create-meeting.dto';
 import {
@@ -47,6 +49,7 @@ export class MeetingsController {
   constructor(
     private readonly meetings: MeetingsService,
     private readonly users: UsersService,
+    private readonly tickets: LoginTicketsService,
   ) {}
 
   @Post()
@@ -70,7 +73,24 @@ export class MeetingsController {
     const result = await this.meetings.createForUser(owner.id, {
       title: dto.title,
     });
-    return { ...result, user: owner, userCreated: created };
+    // Link vào thẳng cho chủ trì (không cần nhập mật khẩu), vé dùng một lần.
+    const hostLogin = await this.tickets.issue(owner.id, result.meeting);
+    return { ...result, user: owner, userCreated: created, hostLogin };
+  }
+
+  @Public()
+  @UseGuards(SalesApiKeyGuard)
+  @Post(':id/login-link')
+  @ApiSecurity('sales-api-key')
+  @ApiOperation({
+    summary:
+      'Hệ thống sales (X-Api-Key) cấp link vào thẳng cuộc họp cho chủ trì bằng mã cuộc họp + username; mỗi lần gọi cấp vé mới, dùng một lần',
+  })
+  loginLink(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MeetingLoginLinkDto,
+  ) {
+    return this.tickets.issueForHost(lower(id), dto.username);
   }
 
   @Post('schedule')

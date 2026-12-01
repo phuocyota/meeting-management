@@ -13,7 +13,10 @@ import type { Request } from 'express';
 export const SALES_CORS_ORIGINS = ['https://sales.kidoedu.vn'];
 
 /** Route chỉ mở CORS cho SALES_CORS_ORIGINS (so khớp cả preflight OPTIONS). */
-const SALES_PATHS = ['/meetings/with-user'];
+const SALES_PATHS = [
+  /^\/meetings\/with-user$/,
+  /^\/meetings\/[0-9a-f-]{36}\/login-link$/,
+];
 
 /**
  * Origin được gọi các route còn lại (FE meeting...). Để trống: cho mọi origin.
@@ -31,6 +34,9 @@ export function corsOptionsDelegate(
   const sales: CorsOptions = { origin: SALES_CORS_ORIGINS };
   return (req, callback) => {
     const path = (req.path ?? req.url ?? '').replace(/\/+$/, '').toLowerCase();
-    callback(null, SALES_PATHS.includes(path) ? sales : defaults);
+    callback(
+      null,
+      SALES_PATHS.some((pattern) => pattern.test(path)) ? sales : defaults,
+    );
   };
 }

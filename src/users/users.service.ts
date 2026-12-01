@@ -221,7 +221,7 @@ function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
-function issueSession(
+export function issueSession(
   user: Pick<UserEntity, 'id' | 'name' | 'username' | 'role'>,
 ): SessionView {
   const { accessToken, expiresAt } = signToken({

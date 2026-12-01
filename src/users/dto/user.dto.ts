@@ -33,6 +33,17 @@ export class LoginDto {
   password: string;
 }
 
+export class TicketLoginDto {
+  @ApiProperty({
+    description: 'Vé trong link vào thẳng cuộc họp (?ticket=...), dùng một lần',
+    writeOnly: true,
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  ticket: string;
+}
+
 export class CreateUserDto {
   @ApiProperty({ description: 'Tên hiển thị', maxLength: 100 })
   @Transform(trim)

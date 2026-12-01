@@ -341,6 +341,7 @@ describe('Meeting service (e2e)', () => {
         userCreated: boolean;
         user: { id: string; username: string; name: string };
         meeting: { id: string; hostId: string };
+        hostLogin: { url: string | null; ticket: string; expiresAt: string };
       };
       expect(firstBody).toMatchObject({
         status: 'admitted',
@@ -367,7 +368,50 @@ describe('Meeting service (e2e)', () => {
         .post('/auth/login')
         .send({ username: 'nguyen.an', password: 'ichi2026' })
         .expect(200);
+
+      // B1 → link vào thẳng: đổi vé lấy phiên (không cần mật khẩu), vé chỉ dùng một lần.
+      const http = () => request(app.getHttpServer());
+      const redeem = (ticket: string) =>
+        http().post('/auth/ticket').send({ ticket });
+      const session = await redeem(firstBody.hostLogin.ticket).expect(200);
+      const sessionBody = session.body as {
+        accessToken: string;
+        meetingId: string;
+        user: { id: string };
+      };
+      expect(sessionBody.meetingId).toBe(firstBody.meeting.id);
+      expect(sessionBody.user.id).toBe(firstBody.user.id);
+      await http()
+        .post('/meetings/' + firstBody.meeting.id + '/join')
+        .set('Authorization', 'Bearer ' + sessionBody.accessToken)
+        .expect(201);
+      await redeem(firstBody.hostLogin.ticket).expect(401);
+      await redeem('khong-hop-le').expect(401);
+
+      // B2: có mã cuộc họp + username → cấp link mới (chỉ chủ trì, cần X-Api-Key).
+      const linkPath = '/meetings/' + secondBody.meeting.id + '/login-link';
+      await http().post(linkPath).send({ username: 'nguyen.an' }).expect(401);
+      await http()
+        .post(linkPath)
+        .set('X-Api-Key', KEY)
+        .send({ username: 'nguoi.khac' })
+        .expect(403);
+      process.env.MEETING_FE_URL = 'https://meet.example.com';
+      const link = await http()
+        .post(linkPath)
+        .set('X-Api-Key', KEY)
+        .send({ username: 'Nguyen.An' })
+        .expect(201);
+      const linkBody = link.body as { url: string; ticket: string };
+      expect(linkBody.url).toBe(
+        'https://meet.example.com/meeting/' +
+          secondBody.meeting.id +
+          '?ticket=' +
+          linkBody.ticket,
+      );
+      await redeem(linkBody.ticket).expect(200);
     } finally {
+      delete process.env.MEETING_FE_URL;
       delete process.env.MEETING_SALES_API_KEY;
     }
   });

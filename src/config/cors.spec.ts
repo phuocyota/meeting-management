@@ -12,7 +12,11 @@ const optionsFor = (path: string, appOrigins?: string[]) =>
 describe('corsOptionsDelegate', () => {
   it('route sales chỉ cho sales.kidoedu.vn, không phụ thuộc origin của app', async () => {
     expect(SALES_CORS_ORIGINS).toEqual(['https://sales.kidoedu.vn']);
-    for (const path of ['/meetings/with-user', '/meetings/with-user/']) {
+    for (const path of [
+      '/meetings/with-user',
+      '/meetings/with-user/',
+      '/meetings/3c2e0f1a-5b6c-4d7e-8f90-a1b2c3d4e5f6/login-link',
+    ]) {
       expect((await optionsFor(path)).origin).toEqual(SALES_CORS_ORIGINS);
     }
     expect(

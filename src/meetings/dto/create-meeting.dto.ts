@@ -109,6 +109,10 @@ export class GuestJoinDto {
  * Tạo cuộc họp kèm tài khoản chủ trì theo tên đăng nhập: chưa có tài khoản thì tạo (mật khẩu mặc định),
  * đã có thì dùng lại tài khoản đó (không đổi tên hiển thị/mật khẩu).
  */
+export class MeetingLoginLinkDto extends PickType(CreateUserDto, [
+  'username',
+] as const) {}
+
 export class CreateMeetingWithUserDto extends IntersectionType(
   PickType(CreateUserDto, ['username', 'name'] as const),
   PickType(CreateMeetingDto, ['title'] as const),

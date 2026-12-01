@@ -6,13 +6,13 @@ import type { NextFunction, Request, Response } from 'express';
 export const REQUEST_ID_HEADER = 'x-request-id';
 const VALID_ID = /^[\w.-]{1,64}$/;
 /** Tham số query chứa bí mật (token phát video, api key…) không được ghi ra log. */
-const SECRET_PARAM = /token|key|secret|password|signature|code/i;
+const SECRET_PARAM = /token|ticket|key|secret|password|signature|code/i;
 /** Header chứa thông tin đăng nhập. */
 const SECRET_HEADER =
   /^(authorization|proxy-authorization|cookie|set-cookie|x-api-key)$|token|secret/i;
 /** Trường body chứa bí mật (mật khẩu, token…). */
 const SECRET_FIELD =
-  /pass(word)?|token|secret|api.?key|signature|authorization|cookie/i;
+  /pass(word)?|token|ticket|secret|api.?key|signature|authorization|cookie/i;
 const MASK = '***';
 const DEFAULT_MAX_DETAIL = 4096;
 

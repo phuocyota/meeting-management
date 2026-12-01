@@ -1,3 +1,4 @@
+import { LoginTicketEntity } from './login-ticket.entity';
 import { MeetingMemberEntity } from './meeting-member.entity';
 import { MeetingRecordingEventEntity } from './meeting-recording-event.entity';
 import { MeetingRecordingScheduleEntity } from './meeting-recording-schedule.entity';
@@ -6,6 +7,7 @@ import { MeetingEntity } from './meeting.entity';
 import { UserEntity } from './user.entity';
 
 export {
+  LoginTicketEntity,
   MeetingEntity,
   MeetingMemberEntity,
   MeetingRecordingEntity,
@@ -20,4 +22,5 @@ export const MEETING_ENTITIES = [
   MeetingRecordingEntity,
   MeetingRecordingEventEntity,
   MeetingRecordingScheduleEntity,
+  LoginTicketEntity,
 ];

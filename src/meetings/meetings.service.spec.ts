@@ -759,14 +759,29 @@ describe('MeetingsService', () => {
     const BASIC = staff(5);
     const MIN = 60_000;
     beforeEach(async () => {
+      process.env.MEETING_BASIC_MAX_MINUTES = '15';
       await dataSource
         .getRepository(UserEntity)
         .update({ id: BASIC.userId }, { role: 'basic' });
+    });
+    afterEach(() => {
+      delete process.env.MEETING_BASIC_MAX_MINUTES;
     });
     const expire = (id: string) =>
       dataSource
         .getRepository(MeetingEntity)
         .update({ id }, { expiresAt: new Date(Date.now() - 1000) });
+
+    it('mặc định (không đặt MEETING_BASIC_MAX_MINUTES) basic không giới hạn, lên lịch được', async () => {
+      delete process.env.MEETING_BASIC_MAX_MINUTES;
+      const now = await service.create(BASIC, { title: 'Không hạn' });
+      expect(now.meeting.expiresAt).toBeNull();
+      const later = await service.schedule(BASIC, {
+        title: 'Hẹn',
+        scheduledAt: new Date(Date.now() + 3600_000),
+      });
+      expect(later.expiresAt).toBeNull();
+    });
 
     it('cuộc họp của basic hết hạn sau 15 phút kể từ lúc tạo; pro không có hạn', async () => {
       const before = Date.now();
@@ -802,7 +817,7 @@ describe('MeetingsService', () => {
       }
     });
 
-    it('basic không lên lịch được', async () => {
+    it('có giới hạn thì basic không lên lịch được', async () => {
       await expect(
         service.schedule(BASIC, {
           title: 'Hẹn',

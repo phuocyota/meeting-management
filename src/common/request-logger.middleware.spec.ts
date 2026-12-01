@@ -3,7 +3,11 @@ import { Logger } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import {
   RequestLoggerMiddleware,
+  redactBody,
+  redactHeaders,
   redactUrl,
+  requestDetail,
+  requestLogDetail,
   requestLogEnabled,
 } from './request-logger.middleware';
 
@@ -22,18 +26,21 @@ function fakeResponse(statusCode = 200) {
 
 describe('RequestLoggerMiddleware', () => {
   const env = process.env.REQUEST_LOG;
+  const detail = process.env.REQUEST_LOG_DETAIL;
   let log: jest.SpyInstance;
   let warn: jest.SpyInstance;
   let error: jest.SpyInstance;
 
   beforeEach(() => {
     process.env.REQUEST_LOG = 'true';
+    process.env.REQUEST_LOG_DETAIL = 'basic';
     log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
     warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     error = jest.spyOn(Logger.prototype, 'error').mockImplementation();
   });
   afterEach(() => {
     process.env.REQUEST_LOG = env;
+    process.env.REQUEST_LOG_DETAIL = detail;
     jest.restoreAllMocks();
   });
 
@@ -98,5 +105,52 @@ describe('RequestLoggerMiddleware', () => {
     expect(redactUrl('/a?apiKey=s&q=1&access_token=t')).toBe(
       '/a?apiKey=***&q=1&access_token=***',
     );
+  });
+
+  it('chế độ full: kèm header và body, che mật khẩu/token/Authorization', () => {
+    process.env.REQUEST_LOG_DETAIL = 'full';
+    run({
+      method: 'POST',
+      originalUrl: '/auth/login',
+      headers: {
+        authorization: 'Bearer eyJ.secret',
+        cookie: 'sid=1',
+        'content-type': 'application/json',
+      },
+      body: { username: 'an', password: 'p@ss', profile: { accessToken: 't' } },
+    }).emit('finish');
+    const line = String((log.mock.calls as unknown[][])[0][0]);
+    const json = JSON.parse(line.slice(line.indexOf('{'))) as unknown;
+    expect(json).toEqual({
+      headers: {
+        authorization: 'Bearer ***',
+        cookie: '***',
+        'content-type': 'application/json',
+      },
+      body: {
+        username: 'an',
+        password: '***',
+        profile: { accessToken: '***' },
+      },
+    });
+    expect(line).not.toMatch(/eyJ|p@ss|sid=1/);
+  });
+
+  it('chi tiết: bỏ body rỗng, cắt khi quá dài, che trong mảng', () => {
+    expect(requestDetail({ headers: { a: '1' }, body: {} })).toBe(
+      '{"headers":{"a":"1"}}',
+    );
+    const long = requestDetail(
+      { headers: {}, body: { text: 'x'.repeat(100) } },
+      30,
+    );
+    expect(long).toMatch(/^.{30}…\(\+\d+ ký tự\)$/);
+    expect(redactBody([{ token: 'a' }, 1])).toEqual([{ token: '***' }, 1]);
+    expect(redactHeaders({ 'x-api-key': 'k', host: 'h' })).toEqual({
+      'x-api-key': '***',
+      host: 'h',
+    });
+    expect(requestLogDetail({})).toBe('full');
+    expect(requestLogDetail({ REQUEST_LOG_DETAIL: 'basic' })).toBe('basic');
   });
 });

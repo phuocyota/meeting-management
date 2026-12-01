@@ -59,8 +59,9 @@ function num(env: NodeJS.ProcessEnv, name: string, fallback: number) {
   return Number.isFinite(value) && value >= 0 ? value : fallback;
 }
 
+/** Ghi hình bật mặc định; chỉ tắt khi RECORDING_ENABLED là false/0/no/off. */
 export function recordingEnabled(env: NodeJS.ProcessEnv = process.env) {
-  return ['true', '1', 'yes'].includes(
+  return !['false', '0', 'no', 'off'].includes(
     text(env, 'RECORDING_ENABLED').toLowerCase(),
   );
 }

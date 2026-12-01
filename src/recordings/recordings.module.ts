@@ -12,7 +12,7 @@ import { LocalRecordingStorage } from './storage/local-recording-storage';
 import { RECORDING_STORAGE } from './storage/recording-storage';
 
 /**
- * Ghi hình cuộc họp (LiveKit Room Composite Egress). Bật bằng RECORDING_ENABLED; khi tắt chỉ chặn bắt đầu ghi mới,
+ * Ghi hình cuộc họp (LiveKit Room Composite Egress). Bật mặc định, tắt bằng RECORDING_ENABLED=false; khi tắt chỉ chặn bắt đầu ghi mới,
  * còn dừng/xem lại/webhook/reconciliation vẫn chạy để chốt các bản ghi dở.
  * Không import MeetingsModule (tránh vòng phụ thuộc): đọc bảng meetings/meeting_members trực tiếp.
  */

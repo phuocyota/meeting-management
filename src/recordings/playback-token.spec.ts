@@ -2,7 +2,11 @@ import * as jwt from 'jsonwebtoken';
 import { signToken, verifyToken } from '../auth/tokens';
 import { signPlaybackToken, verifyPlaybackToken } from './playback-token';
 import { parseRange } from './recording-playback.controller';
-import { recordingConfig, recordingEnvErrors } from './recording-config';
+import {
+  recordingConfig,
+  recordingEnabled,
+  recordingEnvErrors,
+} from './recording-config';
 
 const RID = '22222222-2222-4222-8222-222222222222';
 
@@ -65,7 +69,13 @@ describe('parseRange', () => {
 
 describe('recording config', () => {
   it('tắt thì không kiểm cấu hình; bật thì kiểm', () => {
-    expect(recordingEnvErrors({ RECORDING_STORAGE: 's3' })).toEqual([]);
+    expect(
+      recordingEnvErrors({
+        RECORDING_ENABLED: 'false',
+        RECORDING_STORAGE: 's3',
+      }),
+    ).toEqual([]);
+    expect(recordingEnvErrors({ RECORDING_STORAGE: 's3' })).toHaveLength(1);
     expect(
       recordingEnvErrors({
         RECORDING_ENABLED: 'true',
@@ -79,10 +89,22 @@ describe('recording config', () => {
     expect(recordingEnvErrors({ RECORDING_ENABLED: 'true' })).toEqual([]);
   });
 
+  it.each([
+    [undefined, true],
+    ['', true],
+    ['true', true],
+    ['false', false],
+    ['0', false],
+    ['no', false],
+    ['OFF', false],
+  ])('RECORDING_ENABLED=%s -> enabled %s', (value, expected) => {
+    expect(recordingEnabled({ RECORDING_ENABLED: value })).toBe(expected);
+  });
+
   it('mặc định an toàn', () => {
     const config = recordingConfig({});
     expect(config).toMatchObject({
-      enabled: false,
+      enabled: true,
       storage: 'local',
       egressRoot: '/out',
       layout: 'speaker',

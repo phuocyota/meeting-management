@@ -90,7 +90,8 @@ export class LoginTicketsService {
     const meeting = await this.dataSource
       .getRepository(MeetingEntity)
       .findOneBy({ id: meetingId });
-    if (!meeting) throw new NotFoundException('Cuộc họp không tồn tại');
+    if (!meeting || meeting.deletedAt)
+      throw new NotFoundException('Cuộc họp không tồn tại');
     if (!meetingOpen(meeting))
       throw new NotFoundException('Cuộc họp đã kết thúc');
     const user = await this.dataSource

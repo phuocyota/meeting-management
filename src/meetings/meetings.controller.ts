@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -152,6 +154,19 @@ export class MeetingsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.meetings.end(user, lower(id));
+  }
+
+  @Post(':id/delete')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Chủ trì xoá cuộc họp khỏi danh sách (xoá mềm, bản ghi hình vẫn giữ). Đang diễn ra thì kết thúc cho mọi người; sau đó mọi API trả 404 "Cuộc họp không tồn tại"',
+  })
+  remove(
+    @CurrentUser() user: MeetingUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.meetings.remove(user, lower(id));
   }
 
   @AllowGuest()

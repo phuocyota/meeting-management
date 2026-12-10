@@ -391,6 +391,75 @@ describe('MeetingsService', () => {
     expect((await service.listMine(COHOST)).map((m) => m.id)).toEqual([open]);
   });
 
+  describe('xoá cuộc họp', () => {
+    it('chỉ chủ trì xoá được; đồng chủ trì, thành viên, người ngoài nhận 403', async () => {
+      const id = await createMeeting({ waitingRoom: false });
+      await service.join(GUEST, id);
+      for (const actor of [COHOST, GUEST, OTHER]) {
+        await expect(service.remove(actor, id)).rejects.toBeInstanceOf(
+          ForbiddenException,
+        );
+      }
+      expect(lk.calls.deleted).toEqual([]);
+    });
+
+    it('đang diễn ra: kết thúc, đóng phòng, biến khỏi danh sách, mọi API trả 404 không tồn tại', async () => {
+      const id = await createMeeting({ waitingRoom: false });
+      await service.join(GUEST, id);
+
+      await expect(service.remove(HOST, id)).resolves.toMatchObject({
+        id,
+        applied: true,
+      });
+      expect(lk.calls.deleted).toEqual([`meeting-${id}`]);
+      const saved = await dataSource
+        .getRepository(MeetingEntity)
+        .findOneByOrFail({ id });
+      expect(saved).toMatchObject({
+        status: 'ended',
+        endedBy: HOST.userId,
+        deletedBy: HOST.userId,
+      });
+      expect(saved.deletedAt).toBeInstanceOf(Date);
+      for (const user of [HOST, COHOST, GUEST]) {
+        await expect(service.listMine(user)).resolves.toEqual([]);
+      }
+      const notFound = { message: 'Cuộc họp không tồn tại' };
+      await expect(service.findOne(HOST, id)).rejects.toMatchObject(notFound);
+      await expect(service.join(GUEST, id)).rejects.toMatchObject(notFound);
+      await expect(service.guestJoin(id, 'Khách')).rejects.toMatchObject(
+        notFound,
+      );
+      await expect(service.end(HOST, id)).rejects.toMatchObject(notFound);
+      await expect(service.remove(HOST, id)).rejects.toMatchObject(notFound);
+    });
+
+    it('đã kết thúc: xoá được, giữ người/giờ kết thúc cũ, không gọi LiveKit nữa', async () => {
+      const id = await createMeeting({ waitingRoom: false });
+      await service.end(COHOST, id);
+      lk.calls.deleted.length = 0;
+
+      await expect(service.remove(HOST, id)).resolves.toMatchObject({
+        applied: true,
+      });
+      expect(lk.calls.deleted).toEqual([]);
+      await expect(
+        dataSource.getRepository(MeetingEntity).findOneByOrFail({ id }),
+      ).resolves.toMatchObject({ endedBy: COHOST.userId });
+    });
+
+    it('LiveKit lỗi khi đóng phòng: vẫn xoá trong DB, applied false', async () => {
+      const id = await createMeeting({ waitingRoom: false });
+      lk.fake.deleteRoom.mockRejectedValueOnce(new Error('LiveKit down'));
+      await expect(service.remove(HOST, id)).resolves.toMatchObject({
+        applied: false,
+      });
+      await expect(service.findOne(HOST, id)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+  });
+
   describe('điều khiển phòng', () => {
     const room = (id: string) => `meeting-${id}`;
 

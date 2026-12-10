@@ -19,6 +19,8 @@ export type MeetingStatus = 'active' | 'ended';
 @Check('chk_meetings_status', `"status" IN ('active', 'ended')`)
 @Check('chk_meetings_ended', `("status" = 'ended') = ("ended_at" IS NOT NULL)`)
 @Check('chk_meetings_max_participants', `"max_participants" BETWEEN 2 AND 500`)
+/** Cuộc họp đã xoá luôn ở trạng thái ended (xoá thì kết thúc trước). */
+@Check('chk_meetings_deleted', `"deleted_at" IS NULL OR "status" = 'ended'`)
 export class MeetingEntity {
   /** Sinh trong ứng dụng để tên phòng LiveKit `meeting-<id>` có ngay khi tạo. */
   @PrimaryColumn('uuid')
@@ -79,6 +81,13 @@ export class MeetingEntity {
 
   @Column({ name: 'ended_by', type: 'uuid', nullable: true })
   endedBy: string | null;
+
+  /** Xoá mềm: chủ trì xoá khỏi danh sách; mọi API coi như cuộc họp không tồn tại. Bản ghi hình vẫn giữ. */
+  @Column({ name: 'deleted_at', type: 'timestamptz', nullable: true })
+  deletedAt: Date | null;
+
+  @Column({ name: 'deleted_by', type: 'uuid', nullable: true })
+  deletedBy: string | null;
 
   @OneToMany(() => MeetingMemberEntity, (member) => member.meeting)
   members?: MeetingMemberEntity[];

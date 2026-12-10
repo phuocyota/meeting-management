@@ -305,7 +305,8 @@ export class MeetingsService {
     const meeting = await this.dataSource
       .getRepository(MeetingEntity)
       .findOneBy({ id });
-    if (!meeting) throw new NotFoundException(NOT_FOUND);
+    // Đã xoá thì coi như không tồn tại.
+    if (!meeting || meeting.deletedAt) throw new NotFoundException(NOT_FOUND);
     const member = await this.dataSource
       .getRepository(MeetingMemberEntity)
       .findOneBy({ meetingId: id, userId: user.userId });
@@ -404,7 +405,8 @@ export class MeetingsService {
     const meeting = await this.dataSource
       .getRepository(MeetingEntity)
       .findOneBy({ id });
-    if (!meeting) throw new NotFoundException(NOT_FOUND);
+    // Đã xoá thì coi như không tồn tại.
+    if (!meeting || meeting.deletedAt) throw new NotFoundException(NOT_FOUND);
     if (!meetingOpen(meeting)) throw new NotFoundException(ENDED);
     // Khách không bao giờ là admin: chưa tới giờ hẹn thì chưa cấp token khách.
     if (notStarted(meeting)) {
@@ -445,7 +447,8 @@ export class MeetingsService {
     const meeting = await this.dataSource
       .getRepository(MeetingEntity)
       .findOneBy({ id });
-    if (!meeting) throw new NotFoundException(NOT_FOUND);
+    // Đã xoá thì coi như không tồn tại.
+    if (!meeting || meeting.deletedAt) throw new NotFoundException(NOT_FOUND);
     await this.assertAdmin(this.dataSource.manager, meeting, user);
     const members = await this.dataSource
       .getRepository(MeetingMemberEntity)
@@ -617,6 +620,33 @@ export class MeetingsService {
     });
     const applied = await this.closeRoom(meeting);
     return { ...toMeetingView(meeting, null), applied };
+  }
+
+  /**
+   * Chủ trì xoá cuộc họp khỏi danh sách (xoá mềm, giữ bản ghi hình). Còn diễn ra thì kết thúc luôn,
+   * commit rồi mới đóng phòng LiveKit; applied: false khi đóng phòng lỗi (webhook vẫn chặn người vào lại).
+   */
+  async remove(user: MeetingUser, id: string) {
+    const { meeting, wasOpen } = await this.dataSource.transaction(
+      async (m) => {
+        const meeting = await this.lockMeeting(m, id);
+        const actor = await m
+          .getRepository(MeetingMemberEntity)
+          .findOneBy({ meetingId: id, userId: user.userId });
+        if (actor?.role !== 'host') {
+          throw new ForbiddenException('Chỉ chủ trì được xoá cuộc họp');
+        }
+        const now = new Date();
+        const wasOpen = meeting.status === 'active';
+        if (wasOpen) await this.markEnded(m, meeting, user.userId, now);
+        meeting.deletedAt = now;
+        meeting.deletedBy = user.userId;
+        await m.getRepository(MeetingEntity).save(meeting);
+        return { meeting, wasOpen };
+      },
+    );
+    const applied = wasOpen ? await this.closeRoom(meeting) : true;
+    return { id: meeting.id, deletedAt: meeting.deletedAt, applied };
   }
 
   /**
@@ -929,7 +959,8 @@ export class MeetingsService {
     const meeting = await this.dataSource
       .getRepository(MeetingEntity)
       .findOneBy({ id });
-    if (!meeting) throw new NotFoundException(NOT_FOUND);
+    // Đã xoá thì coi như không tồn tại.
+    if (!meeting || meeting.deletedAt) throw new NotFoundException(NOT_FOUND);
     if (!meetingOpen(meeting)) throw new NotFoundException(ENDED);
     const member = await this.dataSource
       .getRepository(MeetingMemberEntity)
@@ -957,7 +988,8 @@ export class MeetingsService {
       where: { id },
       lock: { mode: 'pessimistic_write' },
     });
-    if (!meeting) throw new NotFoundException(NOT_FOUND);
+    // Đã xoá thì coi như không tồn tại.
+    if (!meeting || meeting.deletedAt) throw new NotFoundException(NOT_FOUND);
     return meeting;
   }
 

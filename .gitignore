@@ -63,3 +63,4 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 # pnpm trên server (sinh từ package-lock.json khi deploy)
 pnpm-lock.yaml
 pnpm-workspace.yaml
+.env.bak*
